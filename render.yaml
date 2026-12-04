@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: oreogem-proxy
+    runtime: docker
+    rootDir: server
+    plan: free
+    envVars:
+      - key: GEMINI_PSID
+        sync: false
+      - key: GEMINI_PSIDTS
+        sync: false
+      - key: PROXY_TOKEN
+        sync: false
