@@ -74,10 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xcluice.oreogem.data.ChatMessage
 import com.xcluice.oreogem.data.ChatSession
-import com.xcluice.oreogem.data.HealthResult
 import com.xcluice.oreogem.data.LocalStorage
+import com.xcluice.oreogem.data.SessionStatus
 import com.xcluice.oreogem.data.UpdateInfo
-import com.xcluice.oreogem.network.ProxyClient
+import com.xcluice.oreogem.network.GeminiDirectClient
 import com.xcluice.oreogem.network.UpdateChecker
 import com.xcluice.oreogem.ui.CollapsibleThoughtCard
 import com.xcluice.oreogem.ui.ForceUpdateScreen
@@ -86,7 +86,7 @@ import com.xcluice.oreogem.ui.ModelPickerSheet
 import com.xcluice.oreogem.ui.NativeMarkdown
 import com.xcluice.oreogem.ui.OreoColors
 import com.xcluice.oreogem.ui.OreoGemTheme
-import com.xcluice.oreogem.ui.ServerSettingsSheet
+import com.xcluice.oreogem.ui.SessionSettingsSheet
 import com.xcluice.oreogem.ui.ThinkingDots
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,8 +122,7 @@ private fun OreoGemApp(storage: LocalStorage) {
         mutableStateOf(if (loaded.isEmpty()) listOf(ChatSession()) else loaded)
     }
     var activeSessionId by remember { mutableStateOf(sessions.first().id) }
-    var availableModels by remember { mutableStateOf(ProxyClient.defaultModels()) }
-    var health by remember { mutableStateOf<HealthResult?>(null) }
+    var sessionStatus by remember { mutableStateOf<SessionStatus?>(null) }
     var inputText by remember { mutableStateOf("") }
     var isStreaming by remember { mutableStateOf(false) }
     var streamJob by remember { mutableStateOf<Job?>(null) }
@@ -131,21 +130,13 @@ private fun OreoGemApp(storage: LocalStorage) {
     var showSettings by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
     var isSettingsBusy by remember { mutableStateOf(false) }
-    var cookieStatus by remember { mutableStateOf<String?>(null) }
 
     val activeSession = sessions.firstOrNull { it.id == activeSessionId } ?: sessions.first()
     val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
-        launch {
-            updateInfo = UpdateChecker.checkForUpdate()
-        }
-        if (config.baseUrl.isNotBlank()) {
-            launch {
-                health = ProxyClient.checkHealth(config)
-                availableModels = ProxyClient.fetchModels(config)
-            }
-        }
+        launch { updateInfo = UpdateChecker.checkForUpdate() }
+        launch { sessionStatus = GeminiDirectClient.initSession(config, force = false) }
     }
 
     LaunchedEffect(activeSession.messages.size, activeSession.messages.lastOrNull()?.content?.length) {
@@ -159,20 +150,9 @@ private fun OreoGemApp(storage: LocalStorage) {
         storage.saveSessions(updated)
     }
 
-    fun updateActiveMessages(
-        newTitle: String? = null,
-        transform: (List<ChatMessage>) -> List<ChatMessage>
-    ) {
-        val updated = sessions.map { session ->
-            if (session.id == activeSession.id) {
-                session.copy(
-                    title = newTitle ?: session.title,
-                    messages = transform(session.messages),
-                    updatedAt = System.currentTimeMillis()
-                )
-            } else {
-                session
-            }
+    fun updateActiveSession(transform: (ChatSession) -> ChatSession) {
+        val updated = sessions.map { s ->
+            if (s.id == activeSession.id) transform(s).copy(updatedAt = System.currentTimeMillis()) else s
         }.sortedByDescending { it.updatedAt }
         persistSessions(updated)
     }
@@ -180,56 +160,65 @@ private fun OreoGemApp(storage: LocalStorage) {
     fun sendPrompt(promptOverride: String? = null) {
         val text = (promptOverride ?: inputText).trim()
         if (text.isEmpty() || isStreaming) return
-        if (config.baseUrl.isBlank()) {
-            showSettings = true
-            return
-        }
 
         if (promptOverride == null) inputText = ""
-        val historySnapshot = activeSession.messages
+        val sessionSnapshot = activeSession
         val userMsg = ChatMessage(role = "user", content = text)
         val assistantMsg = ChatMessage(role = "assistant", content = "")
         val autoTitle = if (activeSession.messages.isEmpty()) text.take(36) else activeSession.title
 
-        updateActiveMessages(newTitle = autoTitle) { it + userMsg + assistantMsg }
+        updateActiveSession { s ->
+            s.copy(title = autoTitle, messages = s.messages + userMsg + assistantMsg)
+        }
 
         isStreaming = true
         streamJob = scope.launch {
-            val contentBuf = StringBuilder()
-            val thoughtBuf = StringBuilder()
-
-            ProxyClient.streamChat(
+            GeminiDirectClient.streamMessage(
                 config = config,
-                chatId = activeSession.id,
-                model = config.selectedModel,
-                message = text,
-                history = historySnapshot,
-                onThought = { chunk ->
-                    thoughtBuf.append(chunk)
-                    val tStr = thoughtBuf.toString()
+                session = sessionSnapshot,
+                prompt = text,
+                onThought = { thoughtText ->
                     withContext(Dispatchers.Main) {
-                        updateActiveMessages { msgs ->
-                            msgs.map { m -> if (m.id == assistantMsg.id) m.copy(thought = tStr) else m }
+                        updateActiveSession { s ->
+                            s.copy(
+                                messages = s.messages.map { m ->
+                                    if (m.id == assistantMsg.id) m.copy(thought = thoughtText) else m
+                                }
+                            )
                         }
                     }
                 },
-                onDelta = { chunk ->
-                    contentBuf.append(chunk)
-                    val cStr = contentBuf.toString()
+                onFullText = { fullText ->
                     withContext(Dispatchers.Main) {
-                        updateActiveMessages { msgs ->
-                            msgs.map { m -> if (m.id == assistantMsg.id) m.copy(content = cStr) else m }
+                        updateActiveSession { s ->
+                            s.copy(
+                                messages = s.messages.map { m ->
+                                    if (m.id == assistantMsg.id) m.copy(content = fullText) else m
+                                }
+                            )
+                        }
+                    }
+                },
+                onMeta = { meta ->
+                    withContext(Dispatchers.Main) {
+                        updateActiveSession { s ->
+                            s.copy(
+                                cid = meta.cid,
+                                rid = meta.rid,
+                                rcid = meta.rcid,
+                                contextToken = meta.contextToken
+                            )
                         }
                     }
                 },
                 onError = { err ->
                     withContext(Dispatchers.Main) {
-                        updateActiveMessages { msgs ->
-                            msgs.map { m ->
-                                if (m.id == assistantMsg.id) {
-                                    m.copy(content = err, isError = true)
-                                } else m
-                            }
+                        updateActiveSession { s ->
+                            s.copy(
+                                messages = s.messages.map { m ->
+                                    if (m.id == assistantMsg.id) m.copy(content = err, isError = true) else m
+                                }
+                            )
                         }
                     }
                 }
@@ -248,6 +237,9 @@ private fun OreoGemApp(storage: LocalStorage) {
         )
         return
     }
+
+    val currentModelLabel = GeminiDirectClient.models
+        .firstOrNull { it.id == config.selectedModel }?.label ?: "Gemini Auto"
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -386,7 +378,6 @@ private fun OreoGemApp(storage: LocalStorage) {
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            // Top bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -410,10 +401,9 @@ private fun OreoGemApp(storage: LocalStorage) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val dotColor = when {
-                            config.baseUrl.isBlank() -> OreoColors.SubtleText
-                            health?.reachable == true && health?.cookieReady == true -> OreoColors.StatusOk
-                            health?.reachable == true -> OreoColors.StatusWarn
-                            health != null -> OreoColors.StatusErr
+                            sessionStatus?.connected == true && sessionStatus?.isGuest == false -> OreoColors.StatusOk
+                            sessionStatus?.connected == true -> OreoColors.StatusWarn
+                            sessionStatus != null -> OreoColors.StatusErr
                             else -> OreoColors.Muted
                         }
                         Box(
@@ -423,10 +413,10 @@ private fun OreoGemApp(storage: LocalStorage) {
                                 .background(dotColor)
                         )
                         Text(
-                            text = config.selectedModel,
+                            text = currentModelLabel.substringBefore(" ("),
                             color = OreoColors.OffWhite,
                             fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 165.dp)
@@ -441,16 +431,15 @@ private fun OreoGemApp(storage: LocalStorage) {
                 }
 
                 IconButton(onClick = { showSettings = true }) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Server Settings", tint = OreoColors.OffWhite)
+                    Icon(Icons.Rounded.Settings, contentDescription = "Session Settings", tint = OreoColors.OffWhite)
                 }
             }
 
             HorizontalDivider(color = OreoColors.Border)
 
-            // Main chat area
             if (activeSession.messages.isEmpty()) {
                 EmptyChatState(
-                    isConfigured = config.baseUrl.isNotBlank(),
+                    isGuest = sessionStatus?.isGuest ?: true,
                     onOpenSettings = { showSettings = true },
                     onQuickPrompt = { sendPrompt(it) },
                     modifier = Modifier.weight(1f)
@@ -478,7 +467,6 @@ private fun OreoGemApp(storage: LocalStorage) {
                 }
             }
 
-            // Bottom composer
             Surface(
                 color = OreoColors.Charcoal,
                 border = BorderStroke(1.dp, OreoColors.Border),
@@ -497,7 +485,7 @@ private fun OreoGemApp(storage: LocalStorage) {
                         onValueChange = { inputText = it },
                         placeholder = {
                             Text(
-                                text = if (config.baseUrl.isBlank()) "Connect proxy in settings..." else "Ask Gemini...",
+                                text = "Ask Gemini directly...",
                                 color = OreoColors.SubtleText,
                                 fontSize = 15.sp
                             )
@@ -546,33 +534,28 @@ private fun OreoGemApp(storage: LocalStorage) {
     }
 
     if (showSettings) {
-        ServerSettingsSheet(
+        SessionSettingsSheet(
             config = config,
-            health = health,
+            status = sessionStatus,
             isBusy = isSettingsBusy,
-            cookieStatus = cookieStatus,
             onDismiss = { showSettings = false },
-            onSaveAndTest = { newUrl, newToken ->
-                val updated = config.copy(baseUrl = newUrl.trim().trimEnd('/'), accessToken = newToken.trim())
+            onSaveAndConnect = { newPsid, newPsidts ->
+                val updated = config.copy(psid = newPsid.trim(), psidts = newPsidts.trim())
                 config = updated
                 storage.saveConfig(updated)
                 isSettingsBusy = true
                 scope.launch {
-                    health = ProxyClient.checkHealth(updated)
-                    availableModels = ProxyClient.fetchModels(updated)
+                    sessionStatus = GeminiDirectClient.initSession(updated, force = true)
                     isSettingsBusy = false
                 }
             },
-            onSyncCookies = { newUrl, newToken, psid, psidts ->
-                val updated = config.copy(baseUrl = newUrl.trim().trimEnd('/'), accessToken = newToken.trim())
+            onClearCookies = {
+                val updated = config.copy(psid = "", psidts = "", selectedModel = "auto")
                 config = updated
                 storage.saveConfig(updated)
                 isSettingsBusy = true
-                cookieStatus = null
                 scope.launch {
-                    val (ok, msg) = ProxyClient.syncCookies(updated, psid, psidts)
-                    cookieStatus = if (ok) "✓ $msg" else "✕ $msg"
-                    health = ProxyClient.checkHealth(updated)
+                    sessionStatus = GeminiDirectClient.initSession(updated, force = true)
                     isSettingsBusy = false
                 }
             }
@@ -581,10 +564,11 @@ private fun OreoGemApp(storage: LocalStorage) {
 
     if (showModelPicker) {
         ModelPickerSheet(
-            models = availableModels,
-            selectedModel = config.selectedModel,
-            onSelect = { model ->
-                val updated = config.copy(selectedModel = model)
+            models = GeminiDirectClient.models,
+            selectedModelId = config.selectedModel,
+            isGuest = sessionStatus?.isGuest ?: true,
+            onSelect = { modelId ->
+                val updated = config.copy(selectedModel = modelId)
                 config = updated
                 storage.saveConfig(updated)
                 showModelPicker = false
@@ -596,7 +580,7 @@ private fun OreoGemApp(storage: LocalStorage) {
 
 @Composable
 private fun EmptyChatState(
-    isConfigured: Boolean,
+    isGuest: Boolean,
     onOpenSettings: () -> Unit,
     onQuickPrompt: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -624,49 +608,46 @@ private fun EmptyChatState(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Native Gemini for Android 8.0 Oreo — zero WebView, zero API key.",
+            text = "Direct native Gemini on Android 8 — no WebView, no API key, no server.",
             color = OreoColors.Muted,
             fontSize = 13.sp
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
-        if (!isConfigured) {
-            Surface(
-                color = OreoColors.OffWhite,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.clickable(onClick = onOpenSettings)
-            ) {
-                Text(
-                    text = "Connect Proxy Server",
-                    color = OreoColors.InkBlack,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                )
-            }
-        } else {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                starters.forEach { prompt ->
-                    Surface(
-                        color = OreoColors.Charcoal,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, OreoColors.Border),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onQuickPrompt(prompt) }
-                    ) {
-                        Text(
-                            text = prompt,
-                            color = OreoColors.Silver,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                        )
-                    }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            starters.forEach { prompt ->
+                Surface(
+                    color = OreoColors.Charcoal,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, OreoColors.Border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onQuickPrompt(prompt) }
+                ) {
+                    Text(
+                        text = prompt,
+                        color = OreoColors.Silver,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                    )
                 }
             }
+        }
+
+        if (isGuest) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Running in Guest Mode · Tap to sign in with cookies",
+                color = OreoColors.SubtleText,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenSettings)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            )
         }
     }
 }

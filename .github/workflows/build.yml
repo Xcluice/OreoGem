@@ -43,9 +43,9 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: OreoGem v1.0.${{ github.run_number }}
           body: |
-            - Pure native Kotlin + Jetpack Compose Gemini chat app for Android 8.0 Oreo+ (zero WebView, zero API key on phone)
-            - Monochrome UI with custom adaptive Gem icon, smooth animations, and native Markdown + code block copy
-            - Connects to your self-hosted Render or Termux cookie proxy with live remote cookie sync
-            - Built-in GitHub Releases force-update screen with What's new changelog card
+            - Direct on-device Gemini connection — no Render server, no Termux proxy, no API key, and no WebView
+            - Instant Guest Mode right out of the box, plus optional __Secure-1PSID cookie sign-in for Flash & Pro models
+            - Pure native Kotlin + Jetpack Compose monochrome UI (~1.15 MB) for Android 8.0 Oreo+
+            - Native multi-turn chat history, collapsible thinking block, Markdown/code copy, and GitHub Releases force-update screen
           files: |
             OreoGem-release.apk

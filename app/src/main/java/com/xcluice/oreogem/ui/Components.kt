@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,9 +70,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xcluice.oreogem.data.HealthResult
-import com.xcluice.oreogem.data.ServerConfig
+import com.xcluice.oreogem.data.SessionConfig
+import com.xcluice.oreogem.data.SessionStatus
 import com.xcluice.oreogem.data.UpdateInfo
+import com.xcluice.oreogem.network.GeminiDirectClient
 
 @Composable
 fun GemLogoCanvas(
@@ -99,7 +99,6 @@ fun GemLogoCanvas(
         val cy = h / 2f
         val r = (minOf(w, h) * 0.44f) * scale
 
-        // Subtle outer diamond ring
         val ring = Path().apply {
             moveTo(cx, cy - r * 1.08f)
             lineTo(cx + r * 1.08f, cy)
@@ -109,7 +108,6 @@ fun GemLogoCanvas(
         }
         drawPath(ring, color = OreoColors.Border, style = Stroke(width = 1.5f))
 
-        // Main 4-point monochrome star gem
         val star = Path().apply {
             moveTo(cx, cy - r)
             quadraticTo(cx + r * 0.14f, cy - r * 0.14f, cx + r, cy)
@@ -120,7 +118,6 @@ fun GemLogoCanvas(
         }
         drawPath(star, color = OreoColors.OffWhite)
 
-        // Inner dark core diamond
         val inner = Path().apply {
             val ir = r * 0.28f
             moveTo(cx, cy - ir)
@@ -416,7 +413,6 @@ fun ForceUpdateScreen(
                 lineHeight = 20.sp
             )
 
-            // Mandatory "What's new" changelog card
             Surface(
                 color = OreoColors.Charcoal,
                 shape = RoundedCornerShape(16.dp),
@@ -468,20 +464,17 @@ fun ForceUpdateScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServerSettingsSheet(
-    config: ServerConfig,
-    health: HealthResult?,
+fun SessionSettingsSheet(
+    config: SessionConfig,
+    status: SessionStatus?,
     isBusy: Boolean,
-    cookieStatus: String?,
     onDismiss: () -> Unit,
-    onSaveAndTest: (String, String) -> Unit,
-    onSyncCookies: (String, String, String, String) -> Unit
+    onSaveAndConnect: (String, String) -> Unit,
+    onClearCookies: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var url by remember(config.baseUrl) { mutableStateOf(config.baseUrl) }
-    var token by remember(config.accessToken) { mutableStateOf(config.accessToken) }
-    var psid by remember { mutableStateOf("") }
-    var psidts by remember { mutableStateOf("") }
+    var psid by remember(config.psid) { mutableStateOf(config.psid) }
+    var psidts by remember(config.psidts) { mutableStateOf(config.psidts) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = OreoColors.Silver,
@@ -513,7 +506,7 @@ fun ServerSettingsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Proxy Server (No API Key)",
+                    text = "Direct Gemini Session",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OreoColors.OffWhite
@@ -524,61 +517,16 @@ fun ServerSettingsSheet(
             }
 
             Text(
-                text = "Connect OreoGem to your Render free-tier proxy or local Termux proxy (http://127.0.0.1:8000).",
+                text = "Connects straight from your Oreo phone to gemini.google.com — no Render server, no API key, no WebView. Works in Guest Mode immediately, or paste cookies below for your full account.",
                 fontSize = 13.sp,
                 color = OreoColors.Muted,
                 lineHeight = 18.sp
             )
 
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                label = { Text("Proxy Server URL", color = OreoColors.Muted) },
-                placeholder = { Text("https://oreogem-proxy.onrender.com", color = OreoColors.SubtleText) },
-                singleLine = true,
-                colors = fieldColors,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = token,
-                onValueChange = { token = it },
-                label = { Text("Access Passcode (Optional)", color = OreoColors.Muted) },
-                placeholder = { Text("Matches PROXY_TOKEN on server", color = OreoColors.SubtleText) },
-                singleLine = true,
-                colors = fieldColors,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Button(
-                onClick = { onSaveAndTest(url, token) },
-                enabled = !isBusy,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = OreoColors.OffWhite,
-                    contentColor = OreoColors.InkBlack
-                ),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                if (isBusy) {
-                    CircularProgressIndicator(
-                        color = OreoColors.InkBlack,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                } else {
-                    Text("Save & Test Connection", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            if (health != null) {
+            if (status != null) {
                 val dotColor = when {
-                    health.reachable && health.cookieReady -> OreoColors.StatusOk
-                    health.reachable -> OreoColors.StatusWarn
+                    status.connected && !status.isGuest -> OreoColors.StatusOk
+                    status.connected -> OreoColors.StatusWarn
                     else -> OreoColors.StatusErr
                 }
                 Surface(
@@ -599,7 +547,7 @@ fun ServerSettingsSheet(
                                 .background(dotColor)
                         )
                         Text(
-                            text = health.message,
+                            text = status.message,
                             color = OreoColors.Silver,
                             fontSize = 13.sp
                         )
@@ -607,25 +555,10 @@ fun ServerSettingsSheet(
                 }
             }
 
-            HorizontalDivider(color = OreoColors.Border, modifier = Modifier.padding(vertical = 4.dp))
-
-            Text(
-                text = "Refresh Session Cookies Remotely",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = OreoColors.OffWhite
-            )
-            Text(
-                text = "Paste fresh __Secure-1PSID and __Secure-1PSIDTS cookies from gemini.google.com if your session expires—no redeploy needed.",
-                fontSize = 12.sp,
-                color = OreoColors.Muted,
-                lineHeight = 17.sp
-            )
-
             OutlinedTextField(
                 value = psid,
                 onValueChange = { psid = it },
-                label = { Text("__Secure-1PSID", color = OreoColors.Muted) },
+                label = { Text("__Secure-1PSID (Optional for Guest Mode)", color = OreoColors.Muted) },
                 singleLine = true,
                 colors = fieldColors,
                 shape = RoundedCornerShape(12.dp),
@@ -642,25 +575,49 @@ fun ServerSettingsSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedButton(
-                onClick = { onSyncCookies(url, token, psid, psidts) },
-                enabled = !isBusy && psid.isNotBlank(),
-                border = BorderStroke(1.dp, OreoColors.Border),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = OreoColors.OffWhite),
+            Button(
+                onClick = { onSaveAndConnect(psid, psidts) },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = OreoColors.OffWhite,
+                    contentColor = OreoColors.InkBlack
+                ),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
+                    .height(48.dp)
             ) {
-                Text("Sync Cookies to Server", fontWeight = FontWeight.Medium)
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        color = OreoColors.InkBlack,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Text(
+                        text = if (psid.isBlank()) "Connect in Guest Mode" else "Save Cookies & Connect",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
-            if (!cookieStatus.isNullOrBlank()) {
-                Text(
-                    text = cookieStatus,
-                    color = OreoColors.Silver,
-                    fontSize = 12.sp
-                )
+            if (config.hasCookies) {
+                OutlinedButton(
+                    onClick = {
+                        psid = ""
+                        psidts = ""
+                        onClearCookies()
+                    },
+                    enabled = !isBusy,
+                    border = BorderStroke(1.dp, OreoColors.Border),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OreoColors.Silver),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Text("Switch to Guest Mode")
+                }
             }
         }
     }
@@ -669,8 +626,9 @@ fun ServerSettingsSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelPickerSheet(
-    models: List<String>,
-    selectedModel: String,
+    models: List<GeminiDirectClient.ModelOption>,
+    selectedModelId: String,
+    isGuest: Boolean,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -690,11 +648,18 @@ fun ModelPickerSheet(
                 text = "Select Gemini Model",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = OreoColors.OffWhite,
-                modifier = Modifier.padding(bottom = 6.dp)
+                color = OreoColors.OffWhite
             )
+            if (isGuest) {
+                Text(
+                    text = "Guest Mode uses Gemini Auto. Add cookies in Settings to switch between Flash & Pro.",
+                    fontSize = 12.sp,
+                    color = OreoColors.Muted,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
             models.forEach { model ->
-                val isSelected = model == selectedModel
+                val isSelected = model.id == selectedModelId
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -705,16 +670,15 @@ fun ModelPickerSheet(
                             color = if (isSelected) OreoColors.Silver else OreoColors.Border,
                             shape = RoundedCornerShape(12.dp)
                         )
-                        .clickable { onSelect(model) }
+                        .clickable { onSelect(model.id) }
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = model,
+                        text = model.label,
                         color = OreoColors.OffWhite,
-                        fontSize = 14.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontSize = 14.sp
                     )
                     if (isSelected) {
                         Icon(

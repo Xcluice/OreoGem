@@ -15,18 +15,24 @@ data class ChatSession(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "New Chat",
     val messages: List<ChatMessage> = emptyList(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val cid: String = "",
+    val rid: String = "",
+    val rcid: String = "",
+    val contextToken: String = ""
 )
 
-data class ServerConfig(
-    val baseUrl: String = "",
-    val accessToken: String = "",
-    val selectedModel: String = "gemini-2.5-flash"
-)
+data class SessionConfig(
+    val psid: String = "",
+    val psidts: String = "",
+    val selectedModel: String = "auto"
+) {
+    val hasCookies: Boolean get() = psid.isNotBlank()
+}
 
-data class HealthResult(
-    val reachable: Boolean,
-    val cookieReady: Boolean,
+data class SessionStatus(
+    val connected: Boolean,
+    val isGuest: Boolean,
     val message: String
 )
 

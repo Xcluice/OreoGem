@@ -9,18 +9,18 @@ class LocalStorage(context: Context) {
     private val prefs = context.getSharedPreferences("oreogem_prefs", Context.MODE_PRIVATE)
     private val chatsFile = File(context.filesDir, "oreogem_chats.json")
 
-    fun loadConfig(): ServerConfig {
-        return ServerConfig(
-            baseUrl = prefs.getString("base_url", "") ?: "",
-            accessToken = prefs.getString("access_token", "") ?: "",
-            selectedModel = prefs.getString("selected_model", "gemini-2.5-flash") ?: "gemini-2.5-flash"
+    fun loadConfig(): SessionConfig {
+        return SessionConfig(
+            psid = prefs.getString("psid", "") ?: "",
+            psidts = prefs.getString("psidts", "") ?: "",
+            selectedModel = prefs.getString("selected_model", "auto") ?: "auto"
         )
     }
 
-    fun saveConfig(config: ServerConfig) {
+    fun saveConfig(config: SessionConfig) {
         prefs.edit()
-            .putString("base_url", config.baseUrl.trim().trimEnd('/'))
-            .putString("access_token", config.accessToken.trim())
+            .putString("psid", config.psid.trim())
+            .putString("psidts", config.psidts.trim())
             .putString("selected_model", config.selectedModel.trim())
             .apply()
     }
@@ -53,7 +53,11 @@ class LocalStorage(context: Context) {
                         id = obj.optString("id"),
                         title = obj.optString("title", "New Chat"),
                         messages = msgs,
-                        updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                        updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
+                        cid = obj.optString("cid", ""),
+                        rid = obj.optString("rid", ""),
+                        rcid = obj.optString("rcid", ""),
+                        contextToken = obj.optString("contextToken", "")
                     )
                 )
             }
@@ -71,6 +75,10 @@ class LocalStorage(context: Context) {
                     put("id", session.id)
                     put("title", session.title)
                     put("updatedAt", session.updatedAt)
+                    put("cid", session.cid)
+                    put("rid", session.rid)
+                    put("rcid", session.rcid)
+                    put("contextToken", session.contextToken)
                     val msgArr = JSONArray()
                     session.messages.forEach { m ->
                         msgArr.put(
