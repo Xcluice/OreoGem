@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,8 +88,10 @@ import com.xcluice.oreogem.ui.OreoColors
 import com.xcluice.oreogem.ui.OreoGemTheme
 import com.xcluice.oreogem.ui.ServerSettingsSheet
 import com.xcluice.oreogem.ui.ThinkingDots
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -158,7 +159,10 @@ private fun OreoGemApp(storage: LocalStorage) {
         storage.saveSessions(updated)
     }
 
-    fun updateActiveMessages(transform: (List<ChatMessage>) -> List<ChatMessage>, newTitle: String? = null) {
+    fun updateActiveMessages(
+        newTitle: String? = null,
+        transform: (List<ChatMessage>) -> List<ChatMessage>
+    ) {
         val updated = sessions.map { session ->
             if (session.id == activeSession.id) {
                 session.copy(
@@ -187,10 +191,7 @@ private fun OreoGemApp(storage: LocalStorage) {
         val assistantMsg = ChatMessage(role = "assistant", content = "")
         val autoTitle = if (activeSession.messages.isEmpty()) text.take(36) else activeSession.title
 
-        updateActiveMessages(
-            transform = { it + userMsg + assistantMsg },
-            newTitle = autoTitle
-        )
+        updateActiveMessages(newTitle = autoTitle) { it + userMsg + assistantMsg }
 
         isStreaming = true
         streamJob = scope.launch {
@@ -206,7 +207,7 @@ private fun OreoGemApp(storage: LocalStorage) {
                 onThought = { chunk ->
                     thoughtBuf.append(chunk)
                     val tStr = thoughtBuf.toString()
-                    launch {
+                    withContext(Dispatchers.Main) {
                         updateActiveMessages { msgs ->
                             msgs.map { m -> if (m.id == assistantMsg.id) m.copy(thought = tStr) else m }
                         }
@@ -215,14 +216,14 @@ private fun OreoGemApp(storage: LocalStorage) {
                 onDelta = { chunk ->
                     contentBuf.append(chunk)
                     val cStr = contentBuf.toString()
-                    launch {
+                    withContext(Dispatchers.Main) {
                         updateActiveMessages { msgs ->
                             msgs.map { m -> if (m.id == assistantMsg.id) m.copy(content = cStr) else m }
                         }
                     }
                 },
                 onError = { err ->
-                    launch {
+                    withContext(Dispatchers.Main) {
                         updateActiveMessages { msgs ->
                             msgs.map { m ->
                                 if (m.id == assistantMsg.id) {
