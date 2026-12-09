@@ -150,7 +150,7 @@ class AppState(
         persist()
     }
 
-    fun setMode(m: String) {
+    fun changeMode(m: String) {
         mode = m
         storage.saveMode(m)
     }

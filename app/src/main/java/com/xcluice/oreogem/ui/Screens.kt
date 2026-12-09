@@ -1003,7 +1003,7 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onSignIn: () -> Unit) {
                                 .weight(1f)
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(bg)
-                                .pressable { state.setMode(id) }
+                                .pressable { state.changeMode(id) }
                                 .padding(vertical = 11.dp),
                             contentAlignment = Alignment.Center
                         ) { Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
