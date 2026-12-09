@@ -202,6 +202,7 @@ fun OreoApp(state: AppState) {
         val scope = rememberCoroutineScope()
         var showSettings by remember { mutableStateOf(false) }
         var showModels by remember { mutableStateOf(false) }
+        var showSignIn by remember { mutableStateOf(false) }
         var splash by remember { mutableStateOf(true) }
         var input by remember { mutableStateOf("") }
         var updateDismissed by remember { mutableStateOf(false) }
@@ -272,7 +273,7 @@ fun OreoApp(state: AppState) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         Crossfade(targetState = state.activeId == null, animationSpec = tween(320), label = "screen") { home ->
                             if (home) {
-                                Home(state = state, onPick = { input = it })
+                                Home(state = state, onPick = { input = it }, onSignIn = { showSignIn = true })
                             } else {
                                 Chat(state = state)
                             }
@@ -306,7 +307,28 @@ fun OreoApp(state: AppState) {
                 enter = slideInVertically(tween(380)) { it / 3 } + fadeIn(tween(380)),
                 exit = slideOutVertically(tween(300)) { it / 3 } + fadeOut(tween(300))
             ) {
-                SettingsScreen(state = state, onBack = { showSettings = false })
+                SettingsScreen(
+                    state = state,
+                    onBack = { showSettings = false },
+                    onSignIn = {
+                        showSettings = false
+                        showSignIn = true
+                    }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showSignIn,
+                enter = slideInVertically(tween(380)) { it / 3 } + fadeIn(tween(380)),
+                exit = slideOutVertically(tween(300)) { it / 3 } + fadeOut(tween(300))
+            ) {
+                SignInScreen(
+                    onClose = { showSignIn = false },
+                    onCookies = { a, b ->
+                        showSignIn = false
+                        state.signIn(a, b)
+                    }
+                )
             }
 
             if (showModels) {
@@ -442,7 +464,7 @@ private val chips = listOf(
 )
 
 @Composable
-fun Home(state: AppState, onPick: (String) -> Unit) {
+fun Home(state: AppState, onPick: (String) -> Unit, onSignIn: () -> Unit) {
     val p = LocalP.current
     val t = rememberInfiniteTransition(label = "greet")
     val sh by t.animateFloat(
@@ -475,6 +497,21 @@ fun Home(state: AppState, onPick: (String) -> Unit) {
             )
         }
         Spacer(Modifier.weight(1f))
+        if (!state.config.hasCookies) {
+            Stagger(3) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(p.text)
+                        .pressable(onClick = onSignIn)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Sign in with Google", color = p.bg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(chips) { i, c ->
                 Stagger(3 + i) {
@@ -909,7 +946,7 @@ fun ModelSheet(state: AppState, onDismiss: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text(
                 if (state.config.hasCookies) "Signed in — all models available."
-                else "Guest mode uses Auto. Add your cookies in Settings to switch models.",
+                else "Guest mode uses Auto. Sign in with Google to switch models.",
                 color = p.dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
@@ -919,12 +956,10 @@ fun ModelSheet(state: AppState, onDismiss: () -> Unit) {
 // ───────────────────────────── Settings ─────────────────────────────
 
 @Composable
-fun SettingsScreen(state: AppState, onBack: () -> Unit) {
+fun SettingsScreen(state: AppState, onBack: () -> Unit, onSignIn: () -> Unit) {
     val p = LocalP.current
     BackHandler { onBack() }
     var name by remember { mutableStateOf(state.userName) }
-    var psid by remember { mutableStateOf(state.config.psid) }
-    var psidts by remember { mutableStateOf(state.config.psidts) }
     Column(
         Modifier
             .fillMaxSize()
@@ -982,12 +1017,27 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
             }
-            Stagger(4) { TextBox(psid, { psid = it }, "__Secure-1PSID cookie (optional)") }
-            Spacer(Modifier.height(10.dp))
-            Stagger(4) { TextBox(psidts, { psidts = it }, "__Secure-1PSIDTS cookie (optional)") }
+            Stagger(4) {
+                val signed = state.config.hasCookies
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(if (signed) p.surface else p.text)
+                        .pressable { if (signed) state.signOut() else onSignIn() }
+                        .padding(vertical = 15.dp),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        if (signed) "Sign out" else "Sign in with Google",
+                        color = if (signed) p.text else p.bg,
+                        fontSize = 16.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+            }
             Spacer(Modifier.height(10.dp))
             Text(
-                "Leave empty to chat in Guest mode. Paste cookies from gemini.google.com to sign in and unlock model switching.",
+                "Signing in unlocks Fast, Pro and Lite models. You sign in on Google's own page, so OreoGem never sees your password.",
                 color = p.dim, fontSize = 12.sp, lineHeight = 17.sp
             )
             Spacer(Modifier.height(18.dp))
@@ -995,14 +1045,14 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(p.text)
+                    .background(p.high)
                     .pressable {
-                        state.saveSettings(name, psid, psidts)
+                        state.saveName(name)
                         onBack()
                     }
                     .padding(vertical = 15.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("Save and reconnect", color = p.bg, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+            ) { Text("Save", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
             Spacer(Modifier.height(28.dp))
             SectionTitle("About")
             Text(

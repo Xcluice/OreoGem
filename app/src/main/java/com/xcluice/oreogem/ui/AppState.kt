@@ -1,5 +1,6 @@
 package com.xcluice.oreogem.ui
 
+import android.webkit.CookieManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -153,10 +154,24 @@ class AppState(
         storage.saveTheme(mode)
     }
 
-    fun saveSettings(name: String, psid: String, psidts: String) {
+    fun saveName(name: String) {
         userName = name.trim()
         storage.saveName(userName)
+    }
+
+    fun signIn(psid: String, psidts: String) {
         config = config.copy(psid = psid.trim(), psidts = psidts.trim())
+        storage.saveConfig(config)
+        scope.launch { status = GeminiDirectClient.initSession(config, force = true) }
+    }
+
+    fun signOut() {
+        try {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {
+        }
+        config = config.copy(psid = "", psidts = "", selectedModel = "auto")
         storage.saveConfig(config)
         scope.launch { status = GeminiDirectClient.initSession(config, force = true) }
     }
