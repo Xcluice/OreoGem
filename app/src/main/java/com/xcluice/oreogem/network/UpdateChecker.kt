@@ -9,7 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object UpdateChecker {
-    private const val RELEASES_API = "https://api.github.com/repos/Xcluice/OreoGem/releases/latest"
+    private const val RELEASES_API = "https://api.github.com/repos/Xcluice/oreogem/releases/latest"
 
     suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
@@ -30,7 +30,7 @@ object UpdateChecker {
             val current = BuildConfig.VERSION_NAME
             if (!isNewerVersion(tag, current)) return@withContext null
 
-            var downloadUrl = json.optString("html_url", "https://github.com/Xcluice/OreoGem/releases/latest")
+            var downloadUrl = json.optString("html_url", "https://github.com/Xcluice/oreogem/releases/latest")
             val assets = json.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {

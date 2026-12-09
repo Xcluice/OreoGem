@@ -25,6 +25,11 @@ class LocalStorage(context: Context) {
             .apply()
     }
 
+    fun loadTheme(): String = prefs.getString("theme", "dark") ?: "dark"
+    fun saveTheme(v: String) { prefs.edit().putString("theme", v).apply() }
+    fun loadName(): String = prefs.getString("display_name", "") ?: ""
+    fun saveName(v: String) { prefs.edit().putString("display_name", v.trim()).apply() }
+
     fun loadSessions(): List<ChatSession> {
         if (!chatsFile.exists()) return emptyList()
         return try {

@@ -24,7 +24,7 @@ jobs:
           gradle-version: "8.10.2"
 
       - name: Build signed release APK
-        run: gradle :app:assembleRelease --no-daemon --stacktrace -PappCode=${{ github.run_number }} -PappVersion=1.0.${{ github.run_number }}
+        run: gradle :app:assembleRelease --no-daemon --stacktrace -PappCode=${{ github.run_number }} -PappVersion=2.0.${{ github.run_number }}
 
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk OreoGem-release.apk
@@ -40,8 +40,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: OreoGem v1.0.${{ github.run_number }}
+          tag_name: v2.0.${{ github.run_number }}
+          name: OreoGem v2.0.${{ github.run_number }}
           body: |
             - Direct on-device Gemini connection — no Render server, no Termux proxy, no API key, and no WebView
             - Instant Guest Mode right out of the box, plus optional __Secure-1PSID cookie sign-in for Flash & Pro models
