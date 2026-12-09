@@ -10,6 +10,7 @@ import com.xcluice.oreogem.data.LocalStorage
 import com.xcluice.oreogem.data.SessionConfig
 import com.xcluice.oreogem.data.SessionStatus
 import com.xcluice.oreogem.data.UpdateInfo
+import com.xcluice.oreogem.network.GeminiApiClient
 import com.xcluice.oreogem.network.GeminiDirectClient
 import com.xcluice.oreogem.network.UpdateChecker
 import kotlinx.coroutines.CoroutineScope
@@ -110,26 +111,53 @@ class AppState(
         streaming = true
         job = scope.launch {
             val session = sessions.first { it.id == sid }
+            val cfg = config
             try {
-                GeminiDirectClient.streamMessage(
-                    config = config,
-                    session = session,
-                    prompt = prompt,
-                    onThought = { t -> withContext(Dispatchers.Main) { setMsg(sid, aiId) { it.copy(thought = t) } } },
-                    onFullText = { t -> withContext(Dispatchers.Main) { setMsg(sid, aiId) { it.copy(content = t) } } },
-                    onMeta = { m ->
-                        withContext(Dispatchers.Main) {
-                            mutate(sid) {
-                                it.copy(cid = m.cid, rid = m.rid, rcid = m.rcid, contextToken = m.contextToken)
+                if (cfg.apiKey.isNotBlank()) {
+                    val history = mutableListOf<Pair<String, String>>()
+                    session.messages
+                        .filter { it.id != aiId && !it.isError && it.content.isNotBlank() }
+                        .takeLast(30)
+                        .forEach { m ->
+                            val last = history.lastOrNull()
+                            if (last != null && last.first == m.role) {
+                                history[history.lastIndex] = last.first to (last.second + "\n\n" + m.content)
+                            } else {
+                                history.add(m.role to m.content)
                             }
                         }
-                    },
-                    onError = { e ->
-                        withContext(Dispatchers.Main) {
-                            setMsg(sid, aiId) { it.copy(content = e, isError = true) }
+                    GeminiApiClient.stream(
+                        apiKey = cfg.apiKey,
+                        modelId = cfg.selectedModel,
+                        history = history,
+                        onFullText = { t -> withContext(Dispatchers.Main) { setMsg(sid, aiId) { it.copy(content = t) } } },
+                        onError = { e -> withContext(Dispatchers.Main) { setMsg(sid, aiId) { it.copy(content = e, isError = true) } } }
+                    )
+                } else if (cfg.hasCookies) {
+                    GeminiDirectClient.streamMessage(
+                        config = cfg,
+                        session = session,
+                        prompt = prompt,
+                        onThought = { t -> withContext(Dispatchers.Main) { setMsg(sid, aiId) { it.copy(thought = t) } } },
+                        onFullText = { t -> withContext(Dispatchers.Main) { setMsg(sid, aiId) { it.copy(content = t) } } },
+                        onMeta = { m ->
+                            withContext(Dispatchers.Main) {
+                                mutate(sid) {
+                                    it.copy(cid = m.cid, rid = m.rid, rcid = m.rcid, contextToken = m.contextToken)
+                                }
+                            }
+                        },
+                        onError = { e ->
+                            withContext(Dispatchers.Main) {
+                                setMsg(sid, aiId) { it.copy(content = e, isError = true) }
+                            }
                         }
+                    )
+                } else {
+                    setMsg(sid, aiId) {
+                        it.copy(content = "Add your free Gemini API key in Settings to start chatting.", isError = true)
                     }
-                )
+                }
             } finally {
                 streaming = false
                 persist()
@@ -180,6 +208,11 @@ class AppState(
         config = config.copy(psid = "", psidts = "", rawCookies = "", selectedModel = "auto")
         storage.saveConfig(config)
         scope.launch { status = GeminiDirectClient.initSession(config, force = true) }
+    }
+
+    fun saveApiKey(key: String) {
+        config = config.copy(apiKey = key.trim())
+        storage.saveConfig(config)
     }
 
     fun setModel(id: String) {

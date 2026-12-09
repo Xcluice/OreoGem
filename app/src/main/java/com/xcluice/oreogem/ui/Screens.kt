@@ -278,7 +278,7 @@ fun OreoApp(state: AppState) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         Crossfade(targetState = state.activeId == null, animationSpec = tween(320), label = "screen") { home ->
                             if (home) {
-                                Home(state = state, onPick = { input = it }, onSignIn = { showSignIn = true })
+                                Home(state = state, onPick = { input = it }, onSignIn = { showSettings = true })
                             } else {
                                 Chat(state = state)
                             }
@@ -502,7 +502,7 @@ fun Home(state: AppState, onPick: (String) -> Unit, onSignIn: () -> Unit) {
             )
         }
         Spacer(Modifier.weight(1f))
-        if (!state.config.hasCookies) {
+        if (!state.config.hasCookies && state.config.apiKey.isBlank()) {
             Stagger(3) {
                 Row(
                     Modifier
@@ -512,7 +512,7 @@ fun Home(state: AppState, onPick: (String) -> Unit, onSignIn: () -> Unit) {
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Sign in with Google", color = p.bg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Connect Gemini", color = p.bg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -950,8 +950,8 @@ fun ModelSheet(state: AppState, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                if (state.config.hasCookies) "Signed in — all models available."
-                else "Guest mode uses Auto. Sign in with Google to switch models.",
+                if (state.config.apiKey.isNotBlank() || state.config.hasCookies) "All models available."
+                else "Add a free Gemini API key in Settings to chat.",
                 color = p.dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
@@ -964,7 +964,9 @@ fun ModelSheet(state: AppState, onDismiss: () -> Unit) {
 fun SettingsScreen(state: AppState, onBack: () -> Unit, onSignIn: () -> Unit) {
     val p = LocalP.current
     BackHandler { onBack() }
+    val ctx = LocalContext.current
     var name by remember { mutableStateOf(state.userName) }
+    var apiKey by remember { mutableStateOf(state.config.apiKey) }
     Column(
         Modifier
             .fillMaxSize()
@@ -1045,7 +1047,30 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onSignIn: () -> Unit) {
             Stagger(2) { SectionTitle("Your name") }
             Stagger(2) { TextBox(name, { name = it }, "Shown in the greeting") }
             Spacer(Modifier.height(22.dp))
-            Stagger(3) { SectionTitle("Gemini session") }
+            Stagger(3) { SectionTitle("Gemini API key") }
+            Stagger(3) { TextBox(apiKey, { apiKey = it }, "Paste your key (starts with AIza)") }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(p.high)
+                        .pressable {
+                            try {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+                            } catch (_: Exception) {
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) { Text("Get a free key", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Free from Google AI Studio. Light on battery and works on any phone.",
+                    color = p.dim, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(22.dp))
+            Stagger(3) { SectionTitle("Google sign-in (experimental)") }
             Stagger(3) {
                 Text(
                     state.status?.message ?: "Connecting…",
@@ -1084,6 +1109,7 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onSignIn: () -> Unit) {
                     .background(p.high)
                     .pressable {
                         state.saveName(name)
+                        state.saveApiKey(apiKey)
                         onBack()
                     }
                     .padding(vertical = 15.dp),

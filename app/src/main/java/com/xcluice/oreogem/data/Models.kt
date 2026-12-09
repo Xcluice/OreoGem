@@ -26,7 +26,8 @@ data class SessionConfig(
     val psid: String = "",
     val psidts: String = "",
     val selectedModel: String = "auto",
-    val rawCookies: String = ""
+    val rawCookies: String = "",
+    val apiKey: String = ""
 ) {
     val hasCookies: Boolean get() = psid.isNotBlank()
 }

@@ -14,7 +14,8 @@ class LocalStorage(context: Context) {
             psid = prefs.getString("psid", "") ?: "",
             psidts = prefs.getString("psidts", "") ?: "",
             selectedModel = prefs.getString("selected_model", "auto") ?: "auto",
-            rawCookies = prefs.getString("raw_cookies", "") ?: ""
+            rawCookies = prefs.getString("raw_cookies", "") ?: "",
+            apiKey = prefs.getString("api_key", "") ?: ""
         )
     }
 
@@ -24,10 +25,11 @@ class LocalStorage(context: Context) {
             .putString("psidts", config.psidts.trim())
             .putString("selected_model", config.selectedModel.trim())
             .putString("raw_cookies", config.rawCookies)
+            .putString("api_key", config.apiKey)
             .apply()
     }
 
-    fun loadMode(): String = prefs.getString("mode", "web") ?: "web"
+    fun loadMode(): String = prefs.getString("mode", "native") ?: "native"
     fun saveMode(v: String) { prefs.edit().putString("mode", v).apply() }
     fun loadTheme(): String = prefs.getString("theme", "dark") ?: "dark"
     fun saveTheme(v: String) { prefs.edit().putString("theme", v).apply() }
