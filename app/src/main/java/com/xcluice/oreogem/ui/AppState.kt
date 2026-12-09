@@ -26,6 +26,7 @@ class AppState(
     var activeId by mutableStateOf<String?>(null)
     var config by mutableStateOf(storage.loadConfig())
     var themeMode by mutableStateOf(storage.loadTheme())
+    var mode by mutableStateOf(storage.loadMode())
     var userName by mutableStateOf(storage.loadName())
     var streaming by mutableStateOf(false)
     var status by mutableStateOf<SessionStatus?>(null)
@@ -147,6 +148,11 @@ class AppState(
             }
         }
         persist()
+    }
+
+    fun setMode(m: String) {
+        mode = m
+        storage.saveMode(m)
     }
 
     fun setTheme(mode: String) {

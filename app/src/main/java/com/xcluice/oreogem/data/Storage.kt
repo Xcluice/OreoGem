@@ -27,6 +27,8 @@ class LocalStorage(context: Context) {
             .apply()
     }
 
+    fun loadMode(): String = prefs.getString("mode", "web") ?: "web"
+    fun saveMode(v: String) { prefs.edit().putString("mode", v).apply() }
     fun loadTheme(): String = prefs.getString("theme", "dark") ?: "dark"
     fun saveTheme(v: String) { prefs.edit().putString("theme", v).apply() }
     fun loadName(): String = prefs.getString("display_name", "") ?: ""

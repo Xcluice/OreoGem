@@ -243,7 +243,12 @@ fun OreoApp(state: AppState) {
         BackHandler(enabled = state.activeId != null && !drawer.isOpen && !showSettings) { state.newChat() }
 
         Box(Modifier.fillMaxSize().background(p.bg)) {
-            ModalNavigationDrawer(
+            if (state.mode == "web") {
+                GeminiWeb(
+                    active = !showSettings && !showSignIn,
+                    onSettings = { showSettings = true }
+                )
+            } else ModalNavigationDrawer(
                 drawerState = drawer,
                 drawerContent = {
                     DrawerContent(
@@ -980,6 +985,37 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onSignIn: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
+            Stagger(0) { SectionTitle("Interface") }
+            Stagger(0) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(p.surface)
+                        .padding(4.dp)
+                ) {
+                    listOf("web" to "Real Gemini", "native" to "Native").forEach { (id, label) ->
+                        val sel = state.mode == id
+                        val bg by animateColorAsState(if (sel) p.text else Color.Transparent, tween(240), label = "mode")
+                        val fg by animateColorAsState(if (sel) p.bg else p.dim, tween(240), label = "modefg")
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(bg)
+                                .pressable { state.setMode(id) }
+                                .padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) { Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Real Gemini loads the actual Gemini site. If it looks broken, update Android System WebView in Play Store.",
+                color = p.dim, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            Spacer(Modifier.height(22.dp))
             Stagger(0) { SectionTitle("Appearance") }
             Stagger(1) {
                 Row(
