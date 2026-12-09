@@ -159,8 +159,8 @@ class AppState(
         storage.saveName(userName)
     }
 
-    fun signIn(psid: String, psidts: String) {
-        config = config.copy(psid = psid.trim(), psidts = psidts.trim())
+    fun signIn(psid: String, psidts: String, raw: String) {
+        config = config.copy(psid = psid.trim(), psidts = psidts.trim(), rawCookies = raw)
         storage.saveConfig(config)
         scope.launch { status = GeminiDirectClient.initSession(config, force = true) }
     }
@@ -171,7 +171,7 @@ class AppState(
             CookieManager.getInstance().flush()
         } catch (_: Exception) {
         }
-        config = config.copy(psid = "", psidts = "", selectedModel = "auto")
+        config = config.copy(psid = "", psidts = "", rawCookies = "", selectedModel = "auto")
         storage.saveConfig(config)
         scope.launch { status = GeminiDirectClient.initSession(config, force = true) }
     }

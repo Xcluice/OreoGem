@@ -56,7 +56,7 @@ private fun parseCookies(raw: String?): Map<String, String> {
 
 /** Google sign-in on Google's own page. The only WebView in the app; cookies are picked up automatically. */
 @Composable
-fun SignInScreen(onClose: () -> Unit, onCookies: (String, String) -> Unit) {
+fun SignInScreen(onClose: () -> Unit, onCookies: (String, String, String) -> Unit) {
     val p = LocalP.current
     var web by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -120,7 +120,7 @@ fun SignInScreen(onClose: () -> Unit, onCookies: (String, String) -> Unit) {
                                 if (!a.isNullOrBlank() && (url ?: "").contains("gemini.google.com")) {
                                     done = true
                                     CookieManager.getInstance().flush()
-                                    onCookies(a, ck["__Secure-1PSIDTS"].orEmpty())
+                                    onCookies(a, ck["__Secure-1PSIDTS"].orEmpty(), CookieManager.getInstance().getCookie("https://gemini.google.com").orEmpty())
                                 }
                             }
                         }

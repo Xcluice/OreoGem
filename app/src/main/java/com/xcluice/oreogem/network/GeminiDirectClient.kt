@@ -59,6 +59,10 @@ object GeminiDirectClient {
 
     private fun buildCookieHeader(config: SessionConfig): String {
         val map = LinkedHashMap<String, String>()
+        config.rawCookies.split(";").forEach { part ->
+            val i = part.indexOf('=')
+            if (i > 0) map[part.substring(0, i).trim()] = part.substring(i + 1).trim()
+        }
         map.putAll(extraCookies)
         if (config.psid.isNotBlank()) map["__Secure-1PSID"] = config.psid.trim()
         if (config.psidts.isNotBlank()) map["__Secure-1PSIDTS"] = config.psidts.trim()
@@ -82,7 +86,7 @@ object GeminiDirectClient {
 
     suspend fun initSession(config: SessionConfig, force: Boolean = false): SessionStatus =
         withContext(Dispatchers.IO) {
-            val key = "${config.psid.trim()}|${config.psidts.trim()}"
+            val key = "${config.psid.trim()}|${config.psidts.trim()}|${config.rawCookies.length}"
             if (!force && initializedForKey == key && (buildLabel.isNotBlank() || accessToken.isNotBlank())) {
                 val isGuest = accessToken.isBlank()
                 return@withContext SessionStatus(
@@ -268,7 +272,21 @@ object GeminiDirectClient {
             val code = conn.responseCode
             captureResponseCookies(conn)
             if (code !in 200..299) {
-                onError("Gemini rejected the request (HTTP $code). Try refreshing session in Settings.")
+                val body = try {
+                    conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                } catch (_: Exception) {
+                    ""
+                }
+                val snippet = body.replace(Regex("\\s+"), " ").take(160)
+                val msg = when {
+                    accessToken.isBlank() ->
+                        "Gemini needs you signed in to chat from here (HTTP $code, no session token). Open Settings and tap Sign in with Google, or sign in again."
+                    code == 401 || code == 403 ->
+                        "Your Google session expired (HTTP $code). Sign out and sign in again in Settings."
+                    else ->
+                        "Gemini rejected the request (HTTP $code, ${if (status.isGuest) "guest" else "signed in"}, model ${chosen.id}). $snippet"
+                }
+                onError(msg)
                 return@withContext
             }
 

@@ -324,9 +324,9 @@ fun OreoApp(state: AppState) {
             ) {
                 SignInScreen(
                     onClose = { showSignIn = false },
-                    onCookies = { a, b ->
+                    onCookies = { a, b, raw ->
                         showSignIn = false
-                        state.signIn(a, b)
+                        state.signIn(a, b, raw)
                     }
                 )
             }

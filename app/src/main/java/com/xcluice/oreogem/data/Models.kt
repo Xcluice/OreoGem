@@ -25,7 +25,8 @@ data class ChatSession(
 data class SessionConfig(
     val psid: String = "",
     val psidts: String = "",
-    val selectedModel: String = "auto"
+    val selectedModel: String = "auto",
+    val rawCookies: String = ""
 ) {
     val hasCookies: Boolean get() = psid.isNotBlank()
 }

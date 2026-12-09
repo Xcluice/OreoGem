@@ -13,7 +13,8 @@ class LocalStorage(context: Context) {
         return SessionConfig(
             psid = prefs.getString("psid", "") ?: "",
             psidts = prefs.getString("psidts", "") ?: "",
-            selectedModel = prefs.getString("selected_model", "auto") ?: "auto"
+            selectedModel = prefs.getString("selected_model", "auto") ?: "auto",
+            rawCookies = prefs.getString("raw_cookies", "") ?: ""
         )
     }
 
@@ -22,6 +23,7 @@ class LocalStorage(context: Context) {
             .putString("psid", config.psid.trim())
             .putString("psidts", config.psidts.trim())
             .putString("selected_model", config.selectedModel.trim())
+            .putString("raw_cookies", config.rawCookies)
             .apply()
     }
 
